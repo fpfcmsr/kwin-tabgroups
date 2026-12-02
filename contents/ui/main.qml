@@ -17,8 +17,9 @@ Item {
         switchTo: function (index) { Controller.switchTo(index); },
         detachTab: function (index) { Controller.detachTab(index); },
         reorderTab: function (from, to) { Controller.reorderTab(from, to); },
-        moveGroupBy: function (dx, dy) { Controller.moveGroupBy(dx, dy); },
-        finishGroupMove: function (cancelled) { Controller.finishGroupMove(cancelled); },
+        moveGroup: function () { Controller.moveGroup(); },
+        titlebarClick: function (button) { Controller.titlebarClick(button); },
+        titlebarDoubleClick: function () { Controller.titlebarDoubleClick(); },
         ungroupAll: function () { Controller.ungroupActive(); },
         acceptPrompt: function () { Controller.acceptPrompt(); },
         cancelPrompt: function () { Controller.cancelPrompt(); }
@@ -142,6 +143,7 @@ Item {
             config: shell.configuration,
             settings: stateStore,
             schedule: shell.schedule,
+            options: KWinApi.Options,
             overlayCaption: barWindow.title
         });
     }

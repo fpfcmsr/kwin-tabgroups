@@ -52,6 +52,14 @@ export function same(a, b) {
         && Math.abs(a.height - b.height) <= EPSILON;
 }
 
+// Whether `r` spans `area` from edge to edge in the given directions, as a
+// maximized window does.
+export function fills(r, area, vertical, horizontal) {
+    var spansVertically = Math.abs(r.y - area.y) <= EPSILON && Math.abs(r.height - area.height) <= EPSILON;
+    var spansHorizontally = Math.abs(r.x - area.x) <= EPSILON && Math.abs(r.width - area.width) <= EPSILON;
+    return (!vertical || spansVertically) && (!horizontal || spansHorizontally);
+}
+
 // Same geometry, allowing a larger tolerance on every edge.
 export function withinTolerance(a, b, tolerance) {
     return !!a && !!b
@@ -59,10 +67,6 @@ export function withinTolerance(a, b, tolerance) {
         && Math.abs(a.y - b.y) <= tolerance
         && Math.abs(a.width - b.width) <= tolerance
         && Math.abs(a.height - b.height) <= tolerance;
-}
-
-export function translated(r, dx, dy) {
-    return rect(r.x + dx, r.y + dy, r.width, r.height);
 }
 
 export function toQtRect(r) {

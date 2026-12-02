@@ -50,6 +50,11 @@ const WINDOW_SIGNALS = ["interactiveMoveResizeStarted", "interactiveMoveResizeSt
                         "maximizedChanged", "demandsAttentionChanged", "captionChanged", "fullScreenChanged",
                         "closed"];
 
+// The work area a maximized window fills, and how long a client takes to draw a
+// new size: longer than KWin's own settling time, as on a slow machine.
+const MAXIMIZED_AREA = { x: 0, y: 0, width: 2241, height: 823 };
+const CLIENT_DELAY = 200;
+
 class FakeWindow {
     constructor(role, geometry) {
         this.internalId = "w" + (++windowSerial) + "-" + role;
@@ -73,14 +78,48 @@ class FakeWindow {
             this[name] = signal();
         }
         this._frame = geometry;
+        this._requests = 0;
         this._minimized = false;
         this._skipTaskbar = false;
         this._skipSwitcher = false;
         this._attention = false;
     }
 
+    // Like a Wayland window in KWin: a shown window changes once its client has drawn
+    // the new size, and KWin reports the geometry before the state. A minimized
+    // client draws nothing, so only its state changes. What a restore goes back to
+    // is `restore` when given, otherwise the geometry the window had.
+    setMaximize(vertical, horizontal, restore) {
+        const mode = (vertical ? 1 : 0) | (horizontal ? 2 : 0);
+        if (mode === this.maximizeMode) {
+            return;
+        }
+        if (restore) {
+            this._restore = restore;
+        } else if (this.maximizeMode === 0) {
+            this._restore = this._frame;
+        }
+        const target = mode === 3 ? MAXIMIZED_AREA : this._restore;
+        if (this.minimized) {
+            this.maximizeMode = mode;
+            this.maximizedChanged.emit();
+            return;
+        }
+        const request = ++this._requests;
+        schedule(CLIENT_DELAY, () => {
+            if (request !== this._requests) {
+                return;   // a later request replaced this one
+            }
+            this._frame = target;
+            this.frameGeometryChanged.emit();
+            this.maximizeMode = mode;
+            this.maximizedChanged.emit();
+        });
+    }
+
     get frameGeometry() { return this._frame; }
     set frameGeometry(value) {
+        ++this._requests;
         this._frame = value;
         this.frameGeometryChanged.emit();
     }
@@ -127,6 +166,13 @@ class FakeWindow {
     }
 }
 
+// The title bar settings as KWin's Options object reports them: the enum values
+// by name, and the current settings (double-click maximizes, right click opens
+// the window menu, middle click does nothing).
+const options = { MaximizeOp: 5000, MouseOperationsMenu: 2, MouseNothing: 27,
+                  operationTitlebarDblClick: 5000,
+                  commandActiveTitlebar1: 0, commandActiveTitlebar2: 27, commandActiveTitlebar3: 2 };
+
 const config = { promptOnDrop: false, groupDragOnStrip: true, overlap: 0.6, dwell: 250,
                  hideInactive: 1, rightInset: 150, barHeight: 30, dragOut: 48,
                  restoreAfterRestart: false, restoreWindowMinutes: 1440, matchTolerancePx: 40 };
@@ -141,6 +187,11 @@ const workspace = {
     currentDesktop: 1,
     focusHistory: [],
     raiseWindow(window) { workspace.activeWindow = window; },
+    clientArea(option, window) { return MAXIMIZED_AREA; },
+    // Title bar actions call Workspace slots, which act on the active window.
+    slotWindowMaximize() { events.push("slot maximize " + workspace.activeWindow.caption); },
+    slotWindowOperations() { events.push("slot window menu " + workspace.activeWindow.caption); },
+    slotWindowMove() { events.push("slot move " + workspace.activeWindow.caption); },
     // Workspace::activateNextWindow(): when the focused window stops being usable,
     // KWin hands the focus to the next window of its focus chain.
     leaveFocus(window) {
@@ -228,7 +279,8 @@ const hidden = (geometry) => ({ minimized: true, skipTaskbar: false, skipSwitche
 const pairA = new FakeWindow("editor", rect(100, 100, 800, 600));
 const pairB = new FakeWindow("files", rect(300, 250, 500, 400));
 Controller.init({ ui: { setView: (next) => { view = next; } }, workspace: workspace, config: config,
-                  settings: null, schedule: schedule, overlayCaption: "tabgroups-test-strip" });
+                  settings: null, schedule: schedule, overlayCaption: "tabgroups-test-strip",
+                  options: options });
 open(pairA, pairB);
 
 Controller.groupPair(pairA, pairB);
@@ -361,11 +413,6 @@ check("the strip follows the drag", view.geometry.x, 160);
 slideB.interactiveMoveResizeFinished.emit();
 check("the hidden tab catches up when the drag ends", Util.geometryOf(slideA), rect(160, 100, 800, 600));
 
-Controller.moveGroupBy(40, 0);
-check("dragging the strip moves the visible tab", Util.geometryOf(slideB), rect(200, 100, 800, 600));
-check("the hidden tab waits for the strip to be released", Util.geometryOf(slideA), rect(160, 100, 800, 600));
-Controller.finishGroupMove();
-check("releasing the strip brings the hidden tab along", Util.geometryOf(slideA), rect(200, 100, 800, 600));
 focus(backB);   // the next check looks at the group from before
 
 // --- a tab that wants attention is marked in the strip -------------------------
@@ -405,6 +452,7 @@ const dragOnto = (window, geometry, resizing) => {
         window.interactiveMoveResizeStepped.emit(geometry);
     }
     window.interactiveMoveResizeFinished.emit();
+    advance(500);   // a drop waits to see whether the move ended in a tile or maximized
 };
 const dropTarget = new FakeWindow("terminal", rect(3000, 0, 400, 300));
 const dropResized = new FakeWindow("notes", rect(3500, 0, 400, 300));
@@ -446,11 +494,20 @@ const stripC = new FakeWindow("photos", rect(8600, 0, 400, 300));
 open(stripA, stripB, stripC);
 Controller.groupPair(stripA, stripB);
 focus(stripB);
-Controller.moveGroupBy(600, 0);   // over the window: the target is tracked
-Controller.moveGroupBy(0, 0);     // and armed on the next step (no hold time here)
+// The strip hands the drag to KWin, whose move then drops the group like a title
+// bar drag would.
+events.length = 0;
+Controller.moveGroup();
+check("dragging the strip asks KWin to move the shown tab", events, ["slot move files"]);
+stripB.resize = false;
+stripB.interactiveMoveResizeStarted.emit();
+for (let step = 0; step < 2; ++step) {   // over the window: tracked, then armed (no hold time here)
+    stripB.frameGeometry = rect(8600, 0, 400, 300);
+    stripB.interactiveMoveResizeStepped.emit(rect(8600, 0, 400, 300));
+}
 check("the strip offers to drop the group", view.hint, "Release to group with photos");
-check("the strip stays with the dragged group while it offers", view.geometry.x, 8600);
-Controller.finishGroupMove();
+stripB.interactiveMoveResizeFinished.emit();
+advance(500);
 focus(stripB);
 check("releasing the strip over a window makes one larger group", strip(),
     { visible: true, tabs: ["photos", "editor", "files"] });
@@ -521,7 +578,7 @@ parked.skipSwitcher = true;
 parked.minimized = true;
 Controller.init({ ui: { setView: (next) => { view = next; } }, workspace: workspace,
                   config: Object.assign({}, config, { dwell: 0 }), settings: null, schedule: schedule,
-                  overlayCaption: "tabgroups-test-strip" });
+                  overlayCaption: "tabgroups-test-strip", options: options });
 Controller.groupPair(afterA, afterB);
 focus(afterB);
 check("the script works again after it was turned off and on", strip(), { visible: true, tabs: ["editor", "files"] });
@@ -540,7 +597,7 @@ Controller.init({ ui: { setView: (next) => { view = next; } }, workspace: worksp
                   config: Object.assign({}, config, { dwell: 0, restoreAfterRestart: true }),
                   settings: { session: "", restore: JSON.stringify({ version: 1, groups: [savedGroup("pp", "qq")] }),
                               sync() {} },
-                  schedule: schedule, overlayCaption: "tabgroups-test-strip" });
+                  schedule: schedule, overlayCaption: "tabgroups-test-strip", options: options });
 const pp = new FakeWindow("pp", rect(15000, 0, 400, 300));
 const keeper = new FakeWindow("keeper", rect(15500, 0, 400, 300));
 open(pp, keeper);
@@ -571,6 +628,45 @@ dragOnto(askB, rect(17000, 0, 400, 300), false);
 askB.interactiveMoveResizeStarted.emit();
 check("a new drag replaces the question", view.prompt, null);
 askB.interactiveMoveResizeFinished.emit();
+advance(500);
+
+// --- a move that ends at a screen edge snaps, it does not drop ------------------
+// KWin tiles the window as the move finishes, and reports a maximize only once the
+// client has resized, which can be after the question was asked.
+const snapTarget = new FakeWindow("mail", rect(16000, 0, 400, 300));
+const snapDragged = new FakeWindow("notes", rect(16500, 0, 400, 300));
+open(snapTarget, snapDragged);
+focus(snapDragged);
+const finishAt = (window, geometry, beforeFinish) => {
+    window.resize = false;
+    window.interactiveMoveResizeStarted.emit();
+    for (let step = 0; step < 2; ++step) {
+        window.frameGeometry = geometry;
+        window.interactiveMoveResizeStepped.emit(geometry);
+    }
+    beforeFinish();
+    window.interactiveMoveResizeFinished.emit();
+};
+finishAt(snapDragged, rect(16000, 0, 400, 300), () => { snapDragged.tile = {}; });
+advance(500);
+check("a move that ends in a tile does not drop", view.prompt, null);
+snapDragged.tile = null;
+snapDragged.frameGeometry = rect(16500, 0, 400, 300);
+finishAt(snapDragged, rect(16000, 0, 400, 300), () => {});
+snapDragged.setMaximize(true, true);
+advance(500);
+check("a move that ends maximized does not drop", view.prompt, null);
+snapDragged.setMaximize(false, false);
+advance(500);
+snapDragged.frameGeometry = rect(16500, 0, 400, 300);
+finishAt(snapDragged, rect(16000, 0, 400, 300), () => {});
+advance(500);
+check("a plain drop still asks", view.prompt && view.prompt.text, "Group with mail?");
+snapDragged.setMaximize(true, true);
+advance(500);
+check("a maximize that comes after the question takes it back", view.prompt, null);
+snapDragged.setMaximize(false, false);
+advance(500);
 
 // --- a changed setting reaches every group --------------------------------------
 const modeA = new FakeWindow("editor", rect(18000, 0, 400, 300));
@@ -591,19 +687,60 @@ focus(solo);
 Controller.groupActiveWithNext();
 check("grouping with the next window skips a window without a title", strip().tabs.indexOf("org.kde.ghost"), -1);
 
-// --- a cancelled strip drag drops nothing ---------------------------------------
-const cancelA = new FakeWindow("editor", rect(21000, 0, 400, 300));
-const cancelB = new FakeWindow("files", rect(21000, 400, 400, 300));
-const cancelC = new FakeWindow("photos", rect(21600, 0, 400, 300));
-open(cancelA, cancelB, cancelC);
-Controller.groupPair(cancelA, cancelB);
-focus(cancelB);
-Controller.moveGroupBy(600, 0);
-Controller.moveGroupBy(0, 0);
-check("the strip offers to drop before the drag is cancelled", view.hint, "Release to group with photos");
-Controller.finishGroupMove(true);
-focus(cancelB);
-check("a cancelled strip drag does not drop the group", strip().tabs, ["editor", "files"]);
+// --- maximized on one tab, restored on another ----------------------------------
+// The client resizes after the state has changed: the group must take the size the
+// restored tab ends up with, not the maximized size it still had a moment ago.
+const maxA = new FakeWindow("editor", rect(26000, 100, 640, 420));
+const maxB = new FakeWindow("files", rect(26300, 250, 500, 400));
+open(maxA, maxB);
+Controller.groupPair(maxA, maxB);
+focus(maxB);
+maxB.setMaximize(true, true);
+advance(1000);
+check("maximizing the shown tab maximizes the group",
+      [maxA.maximizeMode, maxB.maximizeMode, Util.geometryOf(maxA), Util.geometryOf(maxB)],
+      [3, 3, MAXIMIZED_AREA, MAXIMIZED_AREA]);
+Controller.switchTo(0);
+advance(1000);
+maxA.setMaximize(false, false);
+advance(1000);
+check("restoring from the other tab restores the whole group",
+      [maxA.maximizeMode, maxB.maximizeMode, Util.geometryOf(maxA), Util.geometryOf(maxB)],
+      [0, 0, rect(26000, 100, 640, 420), rect(26000, 100, 640, 420)]);
+
+// --- clicks on the empty part of the strip act like title bar clicks ------------
+const barA = new FakeWindow("editor", rect(24000, 100, 800, 600));
+const barB = new FakeWindow("files", rect(24300, 250, 500, 400));
+open(barA, barB);
+Controller.groupPair(barA, barB);
+focus(barB);
+events.length = 0;
+Controller.titlebarDoubleClick();
+Controller.titlebarClick(3);
+Controller.titlebarClick(2);
+check("double-click and right click run the title bar settings on the shown tab", events,
+      ["slot maximize files", "slot window menu files"]);
+
+// --- dragging the strip is KWin's own move of the shown tab ---------------------
+// KWin does the moving, so the strip neither moves the window itself nor asks a
+// second time while that move is going on.
+events.length = 0;
+const before = Util.geometryOf(barB);
+Controller.moveGroup();
+check("the strip asks KWin to move and does not move the window itself",
+      [events, Util.geometryOf(barB)], [["slot move files"], before]);
+barB.resize = false;
+barB.move = true;   // KWin is moving the window
+barB.interactiveMoveResizeStarted.emit();
+Controller.moveGroup();
+check("no second request while KWin is moving the group", events, ["slot move files"]);
+barB.move = false;
+barB.interactiveMoveResizeFinished.emit();
+advance(500);
+Controller.reloadConfig(Object.assign({}, config, { groupDragOnStrip: false }));
+Controller.moveGroup();
+check("with strip dragging turned off the strip asks for nothing", events, ["slot move files"]);
+Controller.reloadConfig(config);
 
 const failures = results.filter((result) => !result.ok);
 for (const result of results) {

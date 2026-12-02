@@ -6,6 +6,7 @@ import * as Model from "./model.mjs";
 import * as Policy from "./policy.mjs";
 import * as Drag from "./drag.mjs";
 import * as State from "./state.mjs";
+import * as Titlebar from "./titlebar.mjs";
 
 var ui = null;
 var ws = null;
@@ -16,9 +17,14 @@ var registry = [];        // windows that may become tabs
 var hooks = [];           // { window, handlers }
 var drag = Drag.makeState();
 var moving = null;        // group whose visible tab is being moved or resized
-var stripDragging = false; // the group in `moving` is dragged by its tab strip
+var options = null;       // KWin's Options object, for the title bar actions
+var MAXIMIZE_AREA = 2;    // KWin::clientAreaOption::MaximizeArea
+var operationActions = {}; // WindowOperation value -> title bar action
+var commandActions = {};   // MouseCommand value -> title bar action
 var covers = [];          // open menus, popups, notifications and OSDs (see isCover)
 var prompt = null;       // { target, dragged } while the user is asked
+var pendingDrop = null;   // { target, dragged } while a finished move may still snap
+var SNAP_DELAY = 250;     // ms a drop waits for a maximize, see dropUnlessSnapped
 var suppress = false;     // true while the script itself changes window state
 var scheduler = null;     // function (delay, callback), provided by the QML side
 var shuttingDown = false;
@@ -64,6 +70,12 @@ export function init(api) {
     config = api.config;
     settings = api.settings || null;
     scheduler = api.schedule;
+    options = api.options || null;
+    operationActions = Titlebar.resolve(Titlebar.OPERATIONS, options);
+    commandActions = Titlebar.resolve(Titlebar.COMMANDS, options);
+    if (Object.keys(operationActions).length === 0) {
+        console.warn("tabgroups: KWin did not report its title bar action values, strip clicks do nothing");
+    }
     if (api.overlayCaption) {
         overlayCaption = api.overlayCaption;
     }
@@ -123,8 +135,8 @@ export function shutdown() {
     store = Model.createStore();
     Drag.reset(drag);
     moving = null;
-    stripDragging = false;
     prompt = null;
+    pendingDrop = null;
     setView({ visible: false, geometry: null, tabs: [], hint: "", prompt: null });
 }
 
@@ -520,7 +532,6 @@ export function onWindowClosed(window) {
     if (drag.dragging === window) {
         Drag.reset(drag);   // closed in the middle of a move: no finish signal follows
         moving = null;
-        stripDragging = false;
     }
     if (group) {
         removeFromGroup(group, window);
@@ -802,41 +813,20 @@ export function reorderTab(from, to) {
     }
 }
 
-// Dragging the strip moves the visible tab only; the hidden tabs follow once the
-// strip is released (finishGroupMove). Like a window drag, it can drop the group
-// onto another window.
-export function moveGroupBy(dx, dy) {
+// Dragging the empty part of the strip moves the group the way its title bar
+// would: the strip asks KWin for the move the "Move Window" shortcut starts, so the
+// drag gets what a title bar drag gets - edge tiling, snapping, effects - and the
+// group follows it, or drops onto another window, like after any other move.
+export function moveGroup() {
     var group = activeGroup();
     var active = group ? Model.activeMember(group) : null;
-    if (!active || !config.groupDragOnStrip) {
-        return;
+    if (!active || !config.groupDragOnStrip || active.window.move === true) {
+        return;   // KWin is already moving it
     }
-    if (!stripDragging) {
-        stripDragging = true;
-        Drag.begin(drag, active.window);
+    if (ws.activeWindow !== active.window) {
+        requestFocus(active.window);   // the slot acts on the active window
     }
-    moving = group;
-    group.geometry = Util.translated(group.geometry, dx, dy);
-    setGeometry(active.window, group.geometry);
-    Drag.update(drag, group.geometry, Date.now(), dropCandidates(active.window), config);
-    refresh();
-}
-
-// `cancelled` is a drag the system took away (e.g. a grab by another window): the
-// group stays where it is moved to, but is not dropped onto anything.
-export function finishGroupMove(cancelled) {
-    if (!stripDragging) {
-        return;
-    }
-    var window = drag.dragging;
-    var target = !cancelled && drag.armed && drag.candidate ? drag.candidate.window : null;
-    stripDragging = false;
-    Drag.reset(drag);
-    finishMove();
-    if (target) {
-        dropOrAsk(target, window);
-    }
-    refresh();
+    ws.slotWindowMove();
 }
 
 // The move or resize of a group is over: bring the hidden tabs to its geometry.
@@ -1003,6 +993,7 @@ export function onFrameGeometryChanged(window) {
     if (Util.same(geometry, group.geometry)) {
         return;
     }
+    group.previousGeometry = group.geometry;   // see geometryBeforeMaximize
     group.geometry = geometry;
     if (group === moving) {
         // Resizing every hidden tab on each step of a drag floods their clients
@@ -1058,6 +1049,16 @@ export function onMaximizedChanged(window) {
     if (suppress) {
         return;
     }
+    if (window.maximizeMode !== 0) {
+        // Moved to the top edge: maximized, not dropped (see dropUnlessSnapped).
+        if (pendingDrop && pendingDrop.dragged === window) {
+            pendingDrop = null;
+        }
+        if (prompt && prompt.dragged === window) {
+            prompt = null;
+            refresh();
+        }
+    }
     var group = Model.groupForWindow(store, window);
     if (!group) {
         return;
@@ -1069,9 +1070,18 @@ export function onMaximizedChanged(window) {
     var mode = window.maximizeMode;
     var vertical = mode === 1 || mode === 3;
     var horizontal = mode === 2 || mode === 3;
+    var restore = mode !== 0 ? Util.toQtRect(geometryBeforeMaximize(group, window, vertical, horizontal)) : null;
     suppress = true;
     for (var i = 0; i < group.members.length; ++i) {
-        group.members[i].window.setMaximize(vertical, horizontal);
+        var other = group.members[i].window;
+        if (other === window) {
+            continue;
+        }
+        if (restore) {
+            other.setMaximize(vertical, horizontal, restore);
+        } else {
+            other.setMaximize(vertical, horizontal);
+        }
     }
     suppress = false;
     // KWin needs a moment to settle on the maximized geometry.
@@ -1084,6 +1094,21 @@ export function onMaximizedChanged(window) {
         applyGroup(group);
         refresh();
     });
+}
+
+// What the hidden tabs of a group go back to when it is restored. KWin reports the
+// maximized geometry of the shown tab before its new state, and the hidden tabs
+// follow that geometry at once; maximized after that, they would restore to the
+// maximized size. Once the shown tab fills the maximize area, the group geometry
+// from before that change is the one to keep.
+function geometryBeforeMaximize(group, window, vertical, horizontal) {
+    var current = Util.geometryOf(window);
+    if (!group.previousGeometry || typeof ws.clientArea !== "function") {
+        return current;
+    }
+    var area = Util.copy(ws.clientArea(MAXIMIZE_AREA, window));
+    var filled = Util.fills(current, area, vertical, horizontal);
+    return filled ? group.previousGeometry : current;
 }
 
 // ------------------------------------------------------------------ mouse drags
@@ -1120,9 +1145,35 @@ export function onInteractiveFinished(window) {
     Drag.reset(drag);
     finishMove();
     if (target) {
-        dropOrAsk(target, window);
+        dropUnlessSnapped(target, window);
     }
     refresh();
+}
+
+// A move that ends at a screen edge tiles or maximizes the window, and a window
+// put into a tile or maximized was not meant to be dropped onto the window it
+// passed over on the way. KWin asks for the tile as the move finishes, so that is
+// known at once; a maximize is only reported once the client has resized, so the
+// drop waits a moment for it (and onMaximizedChanged takes back a question that
+// was asked before a slow client got there).
+function dropUnlessSnapped(target, dragged) {
+    if (snapped(dragged)) {
+        return;
+    }
+    pendingDrop = { target: target, dragged: dragged };
+    schedule(SNAP_DELAY, function () {
+        var pending = pendingDrop;
+        pendingDrop = null;
+        if (!pending || pending.target.deleted || pending.dragged.deleted || snapped(pending.dragged)) {
+            return;
+        }
+        dropOrAsk(pending.target, pending.dragged);
+        refresh();
+    });
+}
+
+function snapped(window) {
+    return !!window.tile || window.maximizeMode !== 0;
 }
 
 function dropOrAsk(target, dragged) {
@@ -1165,6 +1216,61 @@ export function acceptPrompt() {
 export function cancelPrompt() {
     prompt = null;
     refresh();
+}
+
+// ------------------------------------------------------------------ title bar clicks
+
+// A double-click on the empty part of the strip: what a double-click on the title
+// bar under it would do.
+export function titlebarDoubleClick() {
+    runTitlebarAction(Titlebar.actionFor(operationActions, options ? options.operationTitlebarDblClick : null));
+}
+
+// A single click on the empty part of the strip, `button` 1 (left), 2 (middle) or
+// 3 (right), following the "active title bar" click settings.
+export function titlebarClick(button) {
+    var value = options ? options["commandActiveTitlebar" + button] : null;
+    runTitlebarAction(Titlebar.actionFor(commandActions, value));
+}
+
+function runTitlebarAction(action) {
+    var group = activeGroup();
+    if (!action || prompt || drag.armed || !Policy.barVisible(group)) {
+        return;   // the strip shows a question or a drop hint, not the title bar
+    }
+    var window = Model.activeMember(group).window;
+    if (ws.activeWindow !== window) {
+        requestFocus(window);   // the Workspace slots act on the active window
+    }
+    if (action.indexOf("slot:") === 0) {
+        var slot = action.slice(5);
+        if (typeof ws[slot] === "function") {
+            ws[slot]();
+        }
+    } else if (action === "maximize") {
+        window.setMaximize(true, true);
+    } else if (action === "restore") {
+        window.setMaximize(false, false);
+    } else if (action === "untileOrRestore") {
+        if (window.maximizeMode !== 0) {
+            window.setMaximize(false, false);
+        } else if (window.tile) {
+            window.tile = null;
+        }
+    } else if (action === "above") {
+        // KWin's MouseAbove: out of "below" first, otherwise keep above.
+        if (window.keepBelow) {
+            window.keepBelow = false;
+        } else {
+            window.keepAbove = true;
+        }
+    } else if (action === "below") {
+        if (window.keepAbove) {
+            window.keepAbove = false;
+        } else {
+            window.keepBelow = true;
+        }
+    }
 }
 
 // ------------------------------------------------------------------ tab strip window
@@ -1241,9 +1347,7 @@ export function refresh() {
             cancel: "Cancel"
         };
     } else if (drag.armed && drag.candidate) {
-        // A strip that is being dragged is under the pointer: it stays with its
-        // group and shows the hint there, instead of jumping onto the target.
-        strip = stripFor(stripDragging && moving ? Model.activeMember(moving).window : drag.candidate.window);
+        strip = stripFor(drag.candidate.window);
         view.hint = "Release to group with " + Util.elide(nameOf(drag.candidate.window), 24);
     } else {
         var group = activeGroup();

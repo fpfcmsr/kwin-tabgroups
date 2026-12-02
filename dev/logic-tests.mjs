@@ -12,6 +12,7 @@ const Policy = await import(new URL("policy.mjs", base));
 const Drag = await import(new URL("drag.mjs", base));
 const Controller = await import(new URL("controller.mjs", base));
 const State = await import(new URL("state.mjs", base));
+const Titlebar = await import(new URL("titlebar.mjs", base));
 
 const results = [];
 const check = (name, actual, expected) => {
@@ -27,9 +28,22 @@ const windowLike = (fx, fy, fw, fh, cx, cy, cw, ch) => ({
 
 // --- the interface the QML entry point relies on
 const missing = ["init", "shutdown", "reloadConfig", "groupActiveWithNext", "ungroupActive", "nextTab",
-                 "switchTo", "detachTab", "reorderTab", "moveGroupBy", "finishGroupMove", "acceptPrompt", "cancelPrompt",
+                 "switchTo", "detachTab", "reorderTab", "moveGroup", "titlebarClick", "titlebarDoubleClick", "acceptPrompt", "cancelPrompt",
                  "overlayShown", "setView"].filter((name) => typeof Controller[name] !== "function");
 check("controller exposes the QML interface", missing, []);
+
+// --- title bar actions
+// Enum values as a KWin without UntileOrRestoreOp reports them: lookups go by name.
+const olderOptions = { MaximizeOp: 5000, MinimizeOp: 5001, CloseOp: 5006, MouseOperationsMenu: 2, MouseNothing: 27 };
+const operations = Titlebar.resolve(Titlebar.OPERATIONS, olderOptions);
+check("double-click maximize found by name", Titlebar.actionFor(operations, 5000), "slot:slotWindowMaximize");
+check("enum values follow the running KWin", Titlebar.actionFor(operations, 5001), "slot:slotWindowMinimize");
+check("unknown operation does nothing", Titlebar.actionFor(operations, 5018), null);
+const commands = Titlebar.resolve(Titlebar.COMMANDS, olderOptions);
+check("right click opens the window menu", Titlebar.actionFor(commands, 2), "slot:slotWindowOperations");
+check("'nothing' does nothing", Titlebar.actionFor(commands, 27), null);
+check("no options object, no actions", Titlebar.resolve(Titlebar.OPERATIONS, null), {});
+check("a missing setting does nothing", Titlebar.actionFor(operations, undefined), null);
 
 // --- geometry helpers
 check("overlap of identical rects", Util.overlapRatio(rect(0, 0, 100, 100), rect(0, 0, 100, 100)), 1);
@@ -40,6 +54,9 @@ check("overlap is relative to the dragged window",
 check("title bar height", Util.titlebarHeight(windowLike(100, 100, 800, 600, 100, 132, 800, 568)), 32);
 check("no title bar for client side decorations",
     Util.titlebarHeight(windowLike(100, 100, 800, 600, 100, 100, 800, 600)), 0);
+check("a maximized rect fills the area", Util.fills(rect(0, 0, 2000, 800), rect(0, 0, 2000, 800), true, true), true);
+check("a normal rect does not fill the area", Util.fills(rect(80, 90, 640, 420), rect(0, 0, 2000, 800), true, true), false);
+check("vertical maximize only checks the height", Util.fills(rect(80, 0, 640, 800), rect(0, 0, 2000, 800), true, false), true);
 check("geometry comparison tolerance", Util.same(rect(0, 0, 100, 100), rect(1, 1, 101, 99)), true);
 check("geometry comparison detects real differences", Util.same(rect(0, 0, 100, 100), rect(4, 0, 100, 100)), false);
 

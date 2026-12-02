@@ -1,11 +1,13 @@
 // Bookkeeping for tab groups. Deliberately free of KWin calls so the grouping
 // rules can be exercised on their own.
 //
-// A group is { id, geometry, members, activeIndex, collapsed }.
+// A group is { id, geometry, previousGeometry, members, activeIndex, collapsed }.
 // A member is { window, restore, flags } where `restore` is the frame geometry the
 // window had before it joined and `flags` remembers the task bar / switcher state.
 // `collapsed` means the user minimized the visible tab: the whole group follows it.
 // It is not part of the saved state, a restored group comes back on screen.
+// `previousGeometry` is the geometry before the last change the visible tab made,
+// which is what the group restores to when that change was a maximize.
 
 // Windows are compared by their identity id, not by object identity: the QML
 // engine may hand out different wrappers for the same window.
@@ -58,6 +60,7 @@ export function createGroup(store, member, geometry) {
     var group = {
         id: store.nextId++,
         geometry: geometry,
+        previousGeometry: null,
         members: [member],
         activeIndex: 0,
         collapsed: false

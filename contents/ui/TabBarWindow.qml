@@ -85,39 +85,45 @@ QW.Window {
         radius: 5
         clip: true
 
-        // Dragging the empty part of the strip moves the whole group.
+        // Dragging the empty part of the strip moves the whole group, with KWin's
+        // own window move. Clicks on it do what the same click on the title bar
+        // underneath would do.
         MouseArea {
             id: stripDrag
 
             anchors.fill: parent
-            acceptedButtons: Qt.LeftButton
-            property real lastX: 0
-            property real lastY: 0
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            property real pressX: 0
+            property real pressY: 0
+            property bool moveRequested: false
 
             onPressed: function (mouse) {
-                lastX = mouse.x + overlay.x;
-                lastY = mouse.y + overlay.y;
+                pressX = mouse.x;
+                pressY = mouse.y;
+                moveRequested = false;
             }
             onPositionChanged: function (mouse) {
-                if (!pressed || !overlay.ctl) {
+                if (moveRequested || !(pressedButtons & Qt.LeftButton) || !overlay.ctl) {
                     return;
                 }
-                var gx = mouse.x + overlay.x;
-                var gy = mouse.y + overlay.y;
-                var dx = Math.round(gx - lastX);
-                var dy = Math.round(gy - lastY);
-                if (dx === 0 && dy === 0) {
-                    return;
+                var distance = Qt.styleHints.startDragDistance;
+                if (Math.abs(mouse.x - pressX) < distance && Math.abs(mouse.y - pressY) < distance) {
+                    return;   // a click, or the shake of a double-click
                 }
-                lastX += dx;
-                lastY += dy;
-                overlay.ctl.moveGroupBy(dx, dy);
+                moveRequested = true;   // KWin takes the drag from here, once
+                overlay.menuIndex = -1;
+                overlay.ctl.moveGroup();
             }
-            onReleased: if (overlay.ctl) {
-                overlay.ctl.finishGroupMove(false);
+            onClicked: function (mouse) {
+                overlay.menuIndex = -1;
+                if (overlay.ctl && mouse.button !== Qt.LeftButton) {
+                    overlay.ctl.titlebarClick(mouse.button === Qt.MiddleButton ? 2 : 3);
+                }
             }
-            onCanceled: if (overlay.ctl) {
-                overlay.ctl.finishGroupMove(true);
+            onDoubleClicked: function (mouse) {
+                if (overlay.ctl && mouse.button === Qt.LeftButton) {
+                    overlay.ctl.titlebarDoubleClick();
+                }
             }
         }
 
