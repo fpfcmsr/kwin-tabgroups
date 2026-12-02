@@ -14,8 +14,8 @@ QW.Window {
     property var ctl: null
     property var view: ({ visible: false, geometry: null, tabs: [], hint: "", prompt: null, dragOut: 48 })
     property int menuIndex: -1
-
-    readonly property int menuHeight: 64
+    property real menuX: 0   // where the tab menu opens: under the click that opened it
+    property real menuClosedAt: 0   // when KWin last closed the menu after a click elsewhere
 
     signal shown()
 
@@ -38,7 +38,7 @@ QW.Window {
     // The position is applied by the controller through the window's geometry:
     // KWin places internal windows itself. Only the size is driven from here.
     width: view.geometry ? view.geometry.width : 480
-    height: (view.geometry ? view.geometry.height : 30) + (menuIndex >= 0 ? menuHeight : 0)
+    height: view.geometry ? view.geometry.height : 30
 
     onVisibleChanged: if (visible) {
         shown();
@@ -206,7 +206,12 @@ QW.Window {
                             } else if (mouse.button === Qt.MiddleButton) {
                                 overlay.ctl.detachTab(tabItem.index);
                             } else if (mouse.button === Qt.RightButton) {
-                                overlay.menuIndex = overlay.menuIndex === tabItem.index ? -1 : tabItem.index;
+                                // The press of this click may just have closed the menu
+                                // (a click outside it): that click only closes it.
+                                if (Date.now() - overlay.menuClosedAt > 300) {
+                                    overlay.menuX = tabItem.mapToItem(strip, mouse.x, 0).x;
+                                    overlay.menuIndex = overlay.menuIndex === tabItem.index ? -1 : tabItem.index;
+                                }
                             } else {
                                 overlay.menuIndex = -1;
                                 overlay.ctl.switchTo(tabItem.index);
@@ -327,75 +332,88 @@ QW.Window {
         }
     }
 
-    // Context menu for a tab, drawn inside the strip window so that no popup
-    // window is needed.
-    Rectangle {
+    // Context menu for a tab, in a popup window of its own: KWin closes a popup
+    // when the user clicks anywhere outside it, as it does for its own menus.
+    QW.Window {
         id: menu
 
-        anchors.top: strip.bottom
-        anchors.left: strip.left
-        anchors.leftMargin: 48
+        transientParent: overlay
+        flags: Qt.Popup | Qt.FramelessWindowHint
+        color: "transparent"
+        // Under the click, kept under the strip near its right end.
+        x: overlay.x + Math.max(0, Math.min(overlay.menuX, overlay.width - width))
+        y: overlay.y + overlay.height
         width: 150
-        height: overlay.menuHeight - 8
-        radius: 5
-        color: overlay.tint(colors.window, 0.97)
-        border.width: 1
-        border.color: overlay.tint(colors.windowText, 0.14)
+        height: 56
         visible: overlay.menuIndex >= 0
 
-        Column {
+        // Closed by KWin after a click elsewhere.
+        onVisibleChanged: if (!visible && overlay.menuIndex >= 0) {
+            overlay.menuClosedAt = Date.now();
+            overlay.menuIndex = -1;
+        }
+
+        Rectangle {
             anchors.fill: parent
-            anchors.margins: 4
-            spacing: 2
+            radius: 5
+            color: overlay.tint(colors.window, 0.97)
+            border.width: 1
+            border.color: overlay.tint(colors.windowText, 0.14)
 
-            Rectangle {
-                width: parent.width
-                height: 24
-                radius: 3
-                color: detachMouse.containsMouse ? overlay.tint(colors.windowText, 0.14) : "transparent"
+            Column {
+                anchors.fill: parent
+                anchors.margins: 4
+                spacing: 2
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: colors.windowText
-                    text: "Detach this tab"
-                }
+                Rectangle {
+                    width: parent.width
+                    height: 24
+                    radius: 3
+                    color: detachMouse.containsMouse ? overlay.tint(colors.windowText, 0.14) : "transparent"
 
-                MouseArea {
-                    id: detachMouse
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: colors.windowText
+                        text: "Detach this tab"
+                    }
 
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: if (overlay.ctl) {
-                        overlay.ctl.detachTab(overlay.menuIndex);
-                        overlay.menuIndex = -1;
+                    MouseArea {
+                        id: detachMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: if (overlay.ctl) {
+                            overlay.ctl.detachTab(overlay.menuIndex);
+                            overlay.menuIndex = -1;
+                        }
                     }
                 }
-            }
 
-            Rectangle {
-                width: parent.width
-                height: 24
-                radius: 3
-                color: ungroupAllMouse.containsMouse ? overlay.tint(colors.windowText, 0.14) : "transparent"
+                Rectangle {
+                    width: parent.width
+                    height: 24
+                    radius: 3
+                    color: ungroupAllMouse.containsMouse ? overlay.tint(colors.windowText, 0.14) : "transparent"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: colors.windowText
-                    text: "Ungroup all"
-                }
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: colors.windowText
+                        text: "Ungroup all"
+                    }
 
-                MouseArea {
-                    id: ungroupAllMouse
+                    MouseArea {
+                        id: ungroupAllMouse
 
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: if (overlay.ctl) {
-                        overlay.ctl.ungroupAll();
-                        overlay.menuIndex = -1;
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: if (overlay.ctl) {
+                            overlay.ctl.ungroupAll();
+                            overlay.menuIndex = -1;
+                        }
                     }
                 }
             }
