@@ -660,6 +660,8 @@ snapDragged.setMaximize(false, false);
 advance(500);
 snapDragged.frameGeometry = rect(16500, 0, 400, 300);
 finishAt(snapDragged, rect(16000, 0, 400, 300), () => {});
+check("while the drop waits, the strip stays on the target",
+      [view.visible, view.geometry && view.geometry.x, view.hint], [true, 16000, "Group with mail?"]);
 advance(500);
 check("a plain drop still asks", view.prompt && view.prompt.text, "Group with mail?");
 snapDragged.setMaximize(true, true);

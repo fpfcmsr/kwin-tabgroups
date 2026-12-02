@@ -1053,6 +1053,7 @@ export function onMaximizedChanged(window) {
         // Moved to the top edge: maximized, not dropped (see dropUnlessSnapped).
         if (pendingDrop && pendingDrop.dragged === window) {
             pendingDrop = null;
+            refresh();
         }
         if (prompt && prompt.dragged === window) {
             prompt = null;
@@ -1201,6 +1202,11 @@ export function dropCandidates(dragged) {
             geometry: group ? group.geometry : Util.geometryOf(window)
         });
     }
+    // Topmost first: the drop goes to the window seen under the drag (see
+    // Drag.bestCandidate), not to a larger one behind it.
+    candidates.sort(function (x, y) {
+        return y.window.stackingOrder - x.window.stackingOrder;
+    });
     return candidates;
 }
 
@@ -1349,6 +1355,13 @@ export function refresh() {
     } else if (drag.armed && drag.candidate) {
         strip = stripFor(drag.candidate.window);
         view.hint = "Release to group with " + Util.elide(nameOf(drag.candidate.window), 24);
+    } else if (pendingDrop) {
+        // Released, waiting to see whether the move snapped (dropUnlessSnapped):
+        // the strip stays on the target instead of going away and coming back.
+        strip = stripFor(pendingDrop.target);
+        view.hint = config.promptOnDrop
+            ? "Group with " + Util.elide(nameOf(pendingDrop.target), 24) + "?"
+            : "Grouping with " + Util.elide(nameOf(pendingDrop.target), 24);
     } else {
         var group = activeGroup();
         if (Policy.barVisible(group) && !Model.activeMember(group).window.fullScreen) {

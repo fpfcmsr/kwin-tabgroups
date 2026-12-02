@@ -26,18 +26,40 @@ export function reset(state) {
     state.armed = false;
 }
 
-// Returns the best overlapping candidate, or null.
+// Points sampled across the dragged window, per side, to see what lies under it.
+var GRID = 16;
+
+// The candidate that the dragged window visibly lies over, with the part of the
+// dragged window it covers (0..1). `candidates` are ordered topmost first, as they
+// are stacked on screen, and each part of the dragged window counts only for the
+// topmost candidate under it: a large window further down does not win over the
+// window that is in front of it, which is the one the user sees under the drag.
 export function bestCandidate(geometry, candidates) {
-    var best = null;
-    var bestRatio = 0;
-    for (var i = 0; i < candidates.length; ++i) {
-        var ratio = Util.overlapRatio(geometry, candidates[i].geometry);
-        if (ratio > bestRatio) {
-            bestRatio = ratio;
-            best = candidates[i];
+    var counts = [];
+    for (var c = 0; c < candidates.length; ++c) {
+        counts.push(0);
+    }
+    for (var gx = 0; gx < GRID; ++gx) {
+        for (var gy = 0; gy < GRID; ++gy) {
+            var x = geometry.x + (gx + 0.5) * geometry.width / GRID;
+            var y = geometry.y + (gy + 0.5) * geometry.height / GRID;
+            for (var i = 0; i < candidates.length; ++i) {
+                if (Util.contains(candidates[i].geometry, x, y)) {
+                    ++counts[i];
+                    break;
+                }
+            }
         }
     }
-    return { candidate: best, ratio: bestRatio };
+    var best = null;
+    var bestCount = 0;
+    for (var j = 0; j < candidates.length; ++j) {
+        if (counts[j] > bestCount) {
+            bestCount = counts[j];
+            best = candidates[j];
+        }
+    }
+    return { candidate: best, ratio: bestCount / (GRID * GRID) };
 }
 
 // Feeds a new geometry for the dragged window. Returns the armed target, or null

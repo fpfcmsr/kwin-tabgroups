@@ -272,7 +272,7 @@ QW.Window {
                     width: 62
                     height: 20
                     radius: 4
-                    color: colors.highlight
+                    color: acceptMouse.containsMouse ? Qt.lighter(colors.highlight, 1.2) : colors.highlight
                     visible: overlay.view.prompt !== null
 
                     Text {
@@ -281,8 +281,16 @@ QW.Window {
                         text: overlay.view.prompt ? overlay.view.prompt.accept : ""
                     }
 
+                    // The button is drawn small, but takes clicks over the full height
+                    // of the strip and half the gap to its neighbours: a click at its
+                    // edge is meant for it, not for the strip behind.
                     MouseArea {
-                        anchors.fill: parent
+                        id: acceptMouse
+
+                        anchors.centerIn: parent
+                        width: parent.width + 10
+                        height: strip.height
+                        hoverEnabled: true
                         onClicked: if (overlay.ctl) {
                             overlay.ctl.acceptPrompt();
                         }
@@ -294,7 +302,7 @@ QW.Window {
                     width: 62
                     height: 20
                     radius: 4
-                    color: overlay.tint(colors.windowText, 0.16)
+                    color: overlay.tint(colors.windowText, cancelMouse.containsMouse ? 0.28 : 0.16)
                     visible: overlay.view.prompt !== null
 
                     Text {
@@ -304,7 +312,12 @@ QW.Window {
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        id: cancelMouse
+
+                        anchors.centerIn: parent
+                        width: parent.width + 10
+                        height: strip.height
+                        hoverEnabled: true
                         onClicked: if (overlay.ctl) {
                             overlay.ctl.cancelPrompt();
                         }

@@ -46,11 +46,8 @@ check("no options object, no actions", Titlebar.resolve(Titlebar.OPERATIONS, nul
 check("a missing setting does nothing", Titlebar.actionFor(operations, undefined), null);
 
 // --- geometry helpers
-check("overlap of identical rects", Util.overlapRatio(rect(0, 0, 100, 100), rect(0, 0, 100, 100)), 1);
-check("overlap of half covered rect", Util.overlapRatio(rect(0, 0, 100, 100), rect(50, 0, 100, 100)), 0.5);
-check("overlap of disjoint rects", Util.overlapRatio(rect(0, 0, 100, 100), rect(200, 0, 100, 100)), 0);
-check("overlap is relative to the dragged window",
-    Util.overlapRatio(rect(0, 0, 100, 100), rect(-50, -50, 400, 400)), 1);
+check("a point inside a rect", Util.contains(rect(0, 0, 10, 10), 5, 5), true);
+check("the far edge is outside", Util.contains(rect(0, 0, 10, 10), 10, 5), false);
 check("title bar height", Util.titlebarHeight(windowLike(100, 100, 800, 600, 100, 132, 800, 568)), 32);
 check("no title bar for client side decorations",
     Util.titlebarHeight(windowLike(100, 100, 800, 600, 100, 100, 800, 600)), 0);
@@ -137,6 +134,20 @@ check("the hold time restarts for a new target",
     Drag.update(state, rect(0, 0, 100, 100), 2100, candidates, dragConfig), null);
 check("and arms once the hold time passed",
     Drag.update(state, rect(0, 0, 100, 100), 2300, candidates, dragConfig).window, a);
+
+// What the user sees under the drag: a window in front wins over a larger one
+// behind it that holds the whole dragged window, and a window counts only where
+// nothing in front of it covers it.
+const front = { window: a, geometry: rect(0, 0, 100, 80) };
+const behind = { window: b, geometry: rect(-500, -500, 2000, 2000) };
+check("the window in front is the target, not the larger one behind it",
+    Drag.bestCandidate(rect(0, 0, 100, 100), [front, behind]).candidate.window, a);
+check("its share is the part of the dragged window it covers",
+    Drag.bestCandidate(rect(0, 0, 100, 100), [front, behind]).ratio, 0.8125);
+const corner = { window: a, geometry: rect(0, 0, 40, 40) };
+check("a window behind wins where it is what is seen under most of the drag",
+    Drag.bestCandidate(rect(0, 0, 100, 100), [corner, behind]).candidate.window, b);
+check("no candidates, no target", Drag.bestCandidate(rect(0, 0, 100, 100), []).candidate, null);
 
 
 // --- stored state: reload in the same session (matched by window identity)

@@ -23,10 +23,6 @@ export function titlebarHeight(window) {
     return Math.max(0, Math.round(client.y - frame.y));
 }
 
-export function area(r) {
-    return Math.max(0, r.width) * Math.max(0, r.height);
-}
-
 export function intersectionArea(a, b) {
     var x1 = Math.max(a.x, b.x);
     var y1 = Math.max(a.y, b.y);
@@ -38,10 +34,9 @@ export function intersectionArea(a, b) {
     return (x2 - x1) * (y2 - y1);
 }
 
-// How much of `r` is covered by `other`, in the range 0..1.
-export function overlapRatio(r, other) {
-    var own = area(r);
-    return own === 0 ? 0 : intersectionArea(r, other) / own;
+// Whether the point x, y lies inside `r`.
+export function contains(r, x, y) {
+    return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
 
 export function same(a, b) {
