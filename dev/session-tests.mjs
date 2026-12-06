@@ -48,7 +48,7 @@ const WINDOW_FLAGS = ["dock", "desktopWindow", "popupWindow", "appletPopup", "in
 const WINDOW_SIGNALS = ["interactiveMoveResizeStarted", "interactiveMoveResizeStepped",
                         "interactiveMoveResizeFinished", "frameGeometryChanged", "minimizedChanged",
                         "maximizedChanged", "demandsAttentionChanged", "captionChanged", "fullScreenChanged",
-                        "closed"];
+                        "desktopsChanged", "activitiesChanged", "closed"];
 
 // The work area a maximized window fills, and how long a client takes to draw a
 // new size: longer than KWin's own settling time, as on a slow machine.
@@ -67,8 +67,9 @@ class FakeWindow {
         this.noBorder = false;
         this.fullScreen = false;
         this.maximizeMode = 0;
-        this.desktops = [1];
-        this.onAllDesktops = true;
+        this._desktops = [1];
+        this._onAllDesktops = true;
+        this._activities = [];
         this.output = "output-1";
         this.stackingOrder = windowSerial;
         for (const flag of WINDOW_FLAGS) {
@@ -139,6 +140,30 @@ class FakeWindow {
         }
         events.push((value ? "minimize " : "unminimize ") + this.caption);
         this.minimizedChanged.emit();
+    }
+
+    // Like KWin: a list of desktops, or on all of them, and the activities; a change
+    // of either is announced.
+    get desktops() { return this._desktops; }
+    set desktops(value) {
+        this._desktops = value.slice();
+        this._onAllDesktops = false;
+        events.push("desktops " + this.caption + " " + value.map((d) => d.id || d).join(","));
+        this.desktopsChanged.emit();
+    }
+
+    get onAllDesktops() { return this._onAllDesktops; }
+    set onAllDesktops(value) {
+        this._onAllDesktops = value;
+        events.push("all desktops " + this.caption + " " + value);
+        this.desktopsChanged.emit();
+    }
+
+    get activities() { return this._activities; }
+    set activities(value) {
+        this._activities = value.slice();
+        events.push("activities " + this.caption + " " + value.join(","));
+        this.activitiesChanged.emit();
     }
 
     get skipTaskbar() { return this._skipTaskbar; }
@@ -709,6 +734,38 @@ advance(1000);
 check("restoring from the other tab restores the whole group",
       [maxA.maximizeMode, maxB.maximizeMode, Util.geometryOf(maxA), Util.geometryOf(maxB)],
       [0, 0, rect(26000, 100, 640, 420), rect(26000, 100, 640, 420)]);
+
+// --- the hidden tabs go wherever the shown tab goes ------------------------------
+// Moving a group to another virtual desktop or activity moves its shown tab; the
+// hidden tabs have to follow it, or they stay behind on the old desktop.
+const deskOne = { id: "desk-1" };
+const deskTwo = { id: "desk-2" };
+const roamA = new FakeWindow("editor", rect(28000, 100, 640, 420));
+const roamB = new FakeWindow("files", rect(28300, 250, 500, 400));
+open(roamA, roamB);
+for (const window of [roamA, roamB]) {
+    window.desktops = [deskOne];
+    window.activities = ["work"];
+}
+Controller.groupPair(roamA, roamB);
+focus(roamB);
+roamB.desktops = [deskTwo];
+check("a hidden tab follows the group to another desktop", roamA.desktops, [deskTwo]);
+roamB.onAllDesktops = true;
+check("and onto all desktops", roamA.onAllDesktops, true);
+roamB.desktops = [deskOne];
+roamB.activities = ["play"];
+check("and to another activity", [roamA.onAllDesktops, roamA.desktops, roamA.activities],
+      [false, [deskOne], ["play"]]);
+events.length = 0;
+roamA.desktops = [deskTwo];   // a hidden tab sent elsewhere on its own
+check("a hidden tab sent elsewhere is put back with its group", roamA.desktops, [deskOne]);
+const roamC = new FakeWindow("photos", rect(28600, 0, 400, 300));
+open(roamC);
+roamC.desktops = [deskTwo];
+Controller.groupPair(roamB, roamC);
+check("a window joining a group goes to the group's desktop and activity",
+      [roamC.desktops, roamC.activities], [[deskOne], ["play"]]);
 
 // --- clicks on the empty part of the strip act like title bar clicks ------------
 const barA = new FakeWindow("editor", rect(24000, 100, 800, 600));

@@ -408,6 +408,7 @@ export function connectWindow(window) {
         attention: function () { refreshMember(window); },
         caption: function () { refreshMember(window); },
         fullscreen: function () { refresh(); },
+        placement: function () { onPlacementChanged(window); },
         closed: function () { onWindowClosed(window); }
     };
     window.interactiveMoveResizeStarted.connect(handlers.started);
@@ -419,6 +420,8 @@ export function connectWindow(window) {
     window.demandsAttentionChanged.connect(handlers.attention);
     window.captionChanged.connect(handlers.caption);
     window.fullScreenChanged.connect(handlers.fullscreen);
+    window.desktopsChanged.connect(handlers.placement);
+    window.activitiesChanged.connect(handlers.placement);
     window.closed.connect(handlers.closed);
     hooks.push({ window: window, handlers: handlers });
 }
@@ -433,6 +436,8 @@ export function disconnect(hook) {
     hook.window.demandsAttentionChanged.disconnect(hook.handlers.attention);
     hook.window.captionChanged.disconnect(hook.handlers.caption);
     hook.window.fullScreenChanged.disconnect(hook.handlers.fullscreen);
+    hook.window.desktopsChanged.disconnect(hook.handlers.placement);
+    hook.window.activitiesChanged.disconnect(hook.handlers.placement);
     hook.window.closed.disconnect(hook.handlers.closed);
 }
 
@@ -660,6 +665,7 @@ export function groupPair(target, dragged) {
 
     var geometry = Util.geometryOf(target);
     leaveGroup(dragged);
+    setPlacement(dragged, placementOf(target));   // it joins the target where that is
 
     var group = targetGroup;
     if (!group) {
@@ -697,6 +703,10 @@ export function mergeGroup(target, source) {
     var geometry = Util.geometryOf(target);
     var shown = Model.activeMember(source).window;
     var members = source.members.slice();
+    var place = placementOf(target);
+    for (var m = 0; m < members.length; ++m) {
+        setPlacement(members[m].window, place);   // they join the target where that is
+    }
     forgetRestoreEntry(source);
     if (moving === source) {
         moving = null;
@@ -881,14 +891,17 @@ function showMember(group, member) {
     suppress = false;
 }
 
-// Geometry plus the hidden state of every other tab.
+// Geometry, desktops and activities of the shown tab, plus the hidden state, for
+// every other tab.
 function hideMembers(group, activeWindow) {
     suppress = true;
+    var place = placementOf(activeWindow);
     for (var i = 0; i < group.members.length; ++i) {
         var member = group.members[i];
         if (member.window === activeWindow) {
             continue;
         }
+        setPlacement(member.window, place);
         setGeometry(member.window, group.geometry);
         applyState(member.window, memberState(group, member, false));
     }
@@ -1003,6 +1016,80 @@ export function onFrameGeometryChanged(window) {
     }
     applyGroup(group);
     refresh();
+}
+
+// The shown tab went to another virtual desktop or activity (the user moved the
+// group there): the hidden tabs go with it. A hidden tab that went elsewhere on its
+// own is put back with its group.
+export function onPlacementChanged(window) {
+    if (suppress) {
+        return;
+    }
+    var group = Model.groupForWindow(store, window);
+    var active = group ? Model.activeMember(group) : null;
+    if (!active) {
+        return;
+    }
+    if (active.window === window) {
+        hideMembers(group, window);
+    } else {
+        suppress = true;
+        setPlacement(window, placementOf(active.window));
+        suppress = false;
+    }
+    refresh();
+}
+
+// The virtual desktops and activities a window is on.
+function placementOf(window) {
+    return {
+        allDesktops: !!window.onAllDesktops,
+        desktops: listOf(window.desktops),
+        activities: listOf(window.activities)
+    };
+}
+
+function setPlacement(window, place) {
+    if (place.allDesktops) {
+        if (!window.onAllDesktops) {
+            window.onAllDesktops = true;
+        }
+    } else if (window.onAllDesktops || !sameItems(listOf(window.desktops), place.desktops)) {
+        window.desktops = place.desktops;
+    }
+    if (!sameItems(listOf(window.activities), place.activities)) {
+        window.activities = place.activities;
+    }
+}
+
+// A plain array from a QML list property.
+function listOf(list) {
+    var result = [];
+    if (!list) {
+        return result;
+    }
+    for (var i = 0; i < list.length; ++i) {
+        result.push(list[i]);
+    }
+    return result;
+}
+
+// Same members, in any order. Desktops are compared by id: the QML engine may hand
+// out different wrappers for the same desktop.
+function sameItems(a, b) {
+    var key = function (item) {
+        return item && item.id !== undefined ? String(item.id) : String(item);
+    };
+    if (a.length !== b.length) {
+        return false;
+    }
+    var keys = a.map(key);
+    for (var i = 0; i < b.length; ++i) {
+        if (keys.indexOf(key(b[i])) < 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 export function onMinimizedChanged(window) {
