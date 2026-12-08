@@ -101,13 +101,31 @@ check("a collapsed group minimizes the visible tab too",
     { minimized: true, skipTaskbar: false, skipSwitcher: false });
 check("hidden tabs stay in the task bar", Policy.desiredState(plain, false, Policy.HIDE_MINIMIZE, false).skipTaskbar, false);
 
-const config = { barHeight: 30, rightInset: 150 };
+// The strip leaves the title bar buttons free at both ends: worked out from the
+// button layout, or set in the settings.
+const layoutConfig = { barHeight: 30, leftInset: -1, rightInset: -1,
+                       buttonsOnLeft: Policy.DEFAULT_BUTTONS_ON_LEFT, buttonsOnRight: Policy.DEFAULT_BUTTONS_ON_RIGHT };
 const barGroup = { geometry: rect(200, 300, 1000, 700), members: [plain], activeIndex: 0 };
-check("the strip sits on the title bar",
-    Policy.barRect(barGroup.geometry, windowLike(200, 300, 1000, 700, 200, 332, 1000, 668), config),
-    { x: 200, y: 300, width: 850, height: 32 });
-check("the strip falls back to the configured height",
-    Policy.barRect(barGroup.geometry, windowLike(200, 300, 1000, 700, 200, 300, 1000, 700), config),
+const titled = windowLike(200, 300, 1000, 700, 200, 328, 1000, 672);   // a 28 px title bar
+check("default layout: the menu button on the left, three buttons on the right",
+    Policy.barRect(barGroup.geometry, titled, layoutConfig, 1),
+    { x: 234, y: 300, width: 876, height: 28 });
+check("buttons on the left are left free, nothing is reserved on the right",
+    Policy.barRect(barGroup.geometry, titled, Object.assign({}, layoutConfig, { buttonsOnLeft: "XIA", buttonsOnRight: "" }), 1),
+    { x: 290, y: 300, width: 910, height: 28 });
+check("on-all-desktops takes space only with more than one desktop",
+    [Policy.buttonSpace("S", titled, 28, 1), Policy.buttonSpace("S", titled, 28, 2)], [0, 34]);
+check("context help takes space only on a window that has it",
+    [Policy.buttonSpace("H", titled, 28, 1), Policy.buttonSpace("H", Object.assign({ providesContextHelp: true }, titled), 28, 1)],
+    [0, 34]);
+check("a button the window cannot use is not drawn",
+    Policy.buttonSpace("IAX", Object.assign({ maximizable: false }, titled), 28, 1), 62);
+check("a spacer takes part of a button", Policy.buttonSpace("X_", titled, 28, 1), 45);
+check("insets from the settings replace the layout",
+    Policy.barRect(barGroup.geometry, titled, Object.assign({}, layoutConfig, { leftInset: 0, rightInset: 150 }), 1),
+    { x: 200, y: 300, width: 850, height: 28 });
+check("without a title bar the strip keeps clear of the application's own buttons on the right",
+    Policy.barRect(barGroup.geometry, windowLike(200, 300, 1000, 700, 200, 300, 1000, 700), layoutConfig, 1),
     { x: 200, y: 300, width: 850, height: 30 });
 check("no strip for a single window", Policy.barVisible({ members: [plain] }), false);
 check("no strip for a collapsed group", Policy.barVisible({ members: [plain, plain], collapsed: true }), false);

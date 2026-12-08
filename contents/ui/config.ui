@@ -90,19 +90,25 @@
     </widget>
    </item>
    <item row="5" column="0">
-    <widget class="QLabel" name="insetLabel">
+    <widget class="QLabel" name="leftInsetLabel">
      <property name="text">
-      <string>Space for window buttons:</string>
+      <string>Space for left buttons:</string>
      </property>
     </widget>
    </item>
    <item row="5" column="1">
-    <widget class="QSpinBox" name="kcfg_RightInset">
+    <widget class="QSpinBox" name="kcfg_LeftInset">
+     <property name="toolTip">
+      <string>Left free for the title bar buttons at this end. Automatic works it out from the button layout in the window decoration settings.</string>
+     </property>
+     <property name="specialValueText">
+      <string>Automatic</string>
+     </property>
      <property name="suffix">
       <string> px</string>
      </property>
      <property name="minimum">
-      <number>0</number>
+      <number>-1</number>
      </property>
      <property name="maximum">
       <number>600</number>
@@ -110,13 +116,39 @@
     </widget>
    </item>
    <item row="6" column="0">
+    <widget class="QLabel" name="rightInsetLabel">
+     <property name="text">
+      <string>Space for right buttons:</string>
+     </property>
+    </widget>
+   </item>
+   <item row="6" column="1">
+    <widget class="QSpinBox" name="kcfg_RightInset">
+     <property name="toolTip">
+      <string>Left free for the title bar buttons at this end. Automatic works it out from the button layout in the window decoration settings.</string>
+     </property>
+     <property name="specialValueText">
+      <string>Automatic</string>
+     </property>
+     <property name="suffix">
+      <string> px</string>
+     </property>
+     <property name="minimum">
+      <number>-1</number>
+     </property>
+     <property name="maximum">
+      <number>600</number>
+     </property>
+    </widget>
+   </item>
+   <item row="7" column="0">
     <widget class="QLabel" name="barHeightLabel">
      <property name="text">
       <string>Strip height without title bar:</string>
      </property>
     </widget>
    </item>
-   <item row="6" column="1">
+   <item row="7" column="1">
     <widget class="QSpinBox" name="kcfg_BarHeight">
      <property name="suffix">
       <string> px</string>
@@ -129,28 +161,28 @@
      </property>
     </widget>
    </item>
-   <item row="7" column="0">
+   <item row="8" column="0">
     <widget class="QLabel" name="dragOutLabel">
      <property name="text">
       <string>Distance to detach a tab:</string>
      </property>
     </widget>
    </item>
-   <item row="8" column="0" colspan="2">
+   <item row="9" column="0" colspan="2">
     <widget class="QCheckBox" name="kcfg_RestoreAfterRestart">
      <property name="text">
       <string>Rebuild groups after a restart (best effort)</string>
      </property>
     </widget>
    </item>
-   <item row="9" column="0">
+   <item row="10" column="0">
     <widget class="QLabel" name="restoreWindowLabel">
      <property name="text">
       <string>Keep saved groups for:</string>
      </property>
     </widget>
    </item>
-   <item row="9" column="1">
+   <item row="10" column="1">
     <widget class="QSpinBox" name="kcfg_RestoreWindowMinutes">
      <property name="suffix">
       <string> min</string>
@@ -166,14 +198,14 @@
      </property>
     </widget>
    </item>
-   <item row="10" column="0">
+   <item row="11" column="0">
     <widget class="QLabel" name="toleranceLabel">
      <property name="text">
       <string>Match tolerance:</string>
      </property>
     </widget>
    </item>
-   <item row="10" column="1">
+   <item row="11" column="1">
     <widget class="QSpinBox" name="kcfg_MatchTolerancePx">
      <property name="suffix">
       <string> px</string>
@@ -186,7 +218,7 @@
      </property>
     </widget>
    </item>
-   <item row="7" column="1">
+   <item row="8" column="1">
     <widget class="QSpinBox" name="kcfg_DragOutDistance">
      <property name="suffix">
       <string> px</string>

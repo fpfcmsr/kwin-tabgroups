@@ -5,6 +5,7 @@ import QtQuick
 import QtCore
 import org.kde.kwin 3.0 as KWinApi
 import "../code/controller.mjs" as Controller
+import "../code/policy.mjs" as Policy
 
 Item {
     id: shell
@@ -54,13 +55,27 @@ Item {
             overlap: Number(KWin.readConfig("OverlapThreshold", 60)) / 100,
             dwell: Number(KWin.readConfig("DwellTimeMs", 250)),
             hideInactive: Number(KWin.readConfig("HideInactive", 1)),
-            rightInset: Number(KWin.readConfig("RightInset", 150)),
+            leftInset: Number(KWin.readConfig("LeftInset", -1)),
+            rightInset: Number(KWin.readConfig("RightInset", -1)),
+            buttonsOnLeft: decorationValue("ButtonsOnLeft", Policy.DEFAULT_BUTTONS_ON_LEFT),
+            buttonsOnRight: decorationValue("ButtonsOnRight", Policy.DEFAULT_BUTTONS_ON_RIGHT),
             barHeight: Number(KWin.readConfig("BarHeight", 30)),
             dragOut: Number(KWin.readConfig("DragOutDistance", 48)),
             restoreAfterRestart: KWin.readConfig("RestoreAfterRestart", false),
             restoreWindowMinutes: Number(KWin.readConfig("RestoreWindowMinutes", 1440)),
             matchTolerancePx: Number(KWin.readConfig("MatchTolerancePx", 40))
         };
+    }
+
+    // The title bar button layout, from the window decoration settings in kwinrc.
+    // Read only; KWin rereads its settings (and so do we) when they change.
+    function decorationValue(key, fallback) {
+        if (!decorationSettings) {
+            return fallback;
+        }
+        decorationSettings.sync();
+        var value = decorationSettings.value(key, fallback);
+        return value === undefined || value === null ? fallback : String(value);
     }
 
     function reloadConfiguration() {
@@ -77,6 +92,13 @@ Item {
         category: "tabgroups"
         property string session: ""
         property string restore: ""
+    }
+
+    Settings {
+        id: decorationSettings
+
+        location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/kwinrc"
+        category: "org.kde.kdecoration2"
     }
 
     Connections {
@@ -136,6 +158,9 @@ Item {
     }
 
     Component.onCompleted: {
+        // Read again now that the kwinrc reader exists: the first read happens while
+        // this file is still being created.
+        shell.configuration = readConfiguration();
         shell.createBar();
         Controller.init({
             ui: shell,

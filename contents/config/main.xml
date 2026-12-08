@@ -20,9 +20,13 @@
     <label>Inactive tabs: 1 = minimize them, 0 = only cover them</label>
     <default>1</default>
   </entry>
+  <entry name="LeftInset" type="Int">
+    <label>Space left free at the left end of the title bar for the window buttons, -1 = worked out from the button layout</label>
+    <default>-1</default>
+  </entry>
   <entry name="RightInset" type="Int">
-    <label>Space reserved at the right end of the tab strip for the window buttons</label>
-    <default>150</default>
+    <label>Space left free at the right end of the title bar for the window buttons, -1 = worked out from the button layout</label>
+    <default>-1</default>
   </entry>
   <entry name="BarHeight" type="Int">
     <label>Tab strip height when the window has no server side title bar</label>

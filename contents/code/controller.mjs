@@ -1474,10 +1474,16 @@ export function refresh() {
 function stripFor(window) {
     var group = Model.groupForWindow(store, window);
     if (!group) {
-        return { geometry: Policy.barRect(Util.geometryOf(window), window, config), tabs: [] };
+        return { geometry: Policy.barRect(Util.geometryOf(window), window, config, desktopCount()), tabs: [] };
     }
     var shown = Model.activeMember(group).window;
-    return { geometry: Policy.barRect(group.geometry, shown, config), tabs: tabsFor(group) };
+    return { geometry: Policy.barRect(group.geometry, shown, config, desktopCount()), tabs: tabsFor(group) };
+}
+
+// Virtual desktops in the session; the on-all-desktops button is only drawn when
+// there is more than one.
+function desktopCount() {
+    return ws.desktops && ws.desktops.length ? ws.desktops.length : 1;
 }
 
 // The name shown for a window: its title, or its application when it has none.
