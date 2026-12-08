@@ -14,7 +14,6 @@ QW.Window {
     property var ctl: null
     property var view: ({ visible: false, geometry: null, tabs: [], hint: "", prompt: null, dragOut: 48 })
     property int menuIndex: -1
-    property real menuX: 0   // where the tab menu opens: under the click that opened it
     property real menuClosedAt: 0   // when KWin last closed the menu after a click elsewhere
 
     signal shown()
@@ -42,6 +41,28 @@ QW.Window {
 
     onVisibleChanged: if (visible) {
         shown();
+    }
+
+    // Opens the menu of tab `index` under the click at `stripX`, kept under the strip
+    // near its right end. The popup is placed here, once, and never follows the strip
+    // by binding: a geometry change reaching a popup that KWin has already closed
+    // crashes KWin.
+    function openMenu(index, stripX) {
+        menu.x = overlay.x + Math.max(0, Math.min(stripX, overlay.width - menu.width));
+        menu.y = overlay.y + overlay.height;
+        overlay.menuIndex = index;
+    }
+
+    // A menu entry: the menu closes first, and the action runs once the click that
+    // chose it has been handled; the action can hide the strip and the popup with it.
+    function runFromMenu(action) {
+        var index = overlay.menuIndex;
+        overlay.menuIndex = -1;
+        Qt.callLater(function () {
+            if (overlay.ctl) {
+                action(index);
+            }
+        });
     }
 
     function applyView(next) {
@@ -208,9 +229,12 @@ QW.Window {
                             } else if (mouse.button === Qt.RightButton) {
                                 // The press of this click may just have closed the menu
                                 // (a click outside it): that click only closes it.
-                                if (Date.now() - overlay.menuClosedAt > 300) {
-                                    overlay.menuX = tabItem.mapToItem(strip, mouse.x, 0).x;
-                                    overlay.menuIndex = overlay.menuIndex === tabItem.index ? -1 : tabItem.index;
+                                if (Date.now() - overlay.menuClosedAt <= 300) {
+                                    // this click only closed it
+                                } else if (overlay.menuIndex === tabItem.index) {
+                                    overlay.menuIndex = -1;
+                                } else {
+                                    overlay.openMenu(tabItem.index, tabItem.mapToItem(strip, mouse.x, 0).x);
                                 }
                             } else {
                                 overlay.menuIndex = -1;
@@ -340,9 +364,7 @@ QW.Window {
         transientParent: overlay
         flags: Qt.Popup | Qt.FramelessWindowHint
         color: "transparent"
-        // Under the click, kept under the strip near its right end.
-        x: overlay.x + Math.max(0, Math.min(overlay.menuX, overlay.width - width))
-        y: overlay.y + overlay.height
+        // Placed by openMenu(), not bound to the strip.
         width: 150
         height: 56
         visible: overlay.menuIndex >= 0
@@ -384,10 +406,9 @@ QW.Window {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: if (overlay.ctl) {
-                            overlay.ctl.detachTab(overlay.menuIndex);
-                            overlay.menuIndex = -1;
-                        }
+                        onClicked: overlay.runFromMenu(function (index) {
+                            overlay.ctl.detachTab(index);
+                        })
                     }
                 }
 
@@ -410,10 +431,9 @@ QW.Window {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: if (overlay.ctl) {
+                        onClicked: overlay.runFromMenu(function () {
                             overlay.ctl.ungroupAll();
-                            overlay.menuIndex = -1;
-                        }
+                        })
                     }
                 }
             }
