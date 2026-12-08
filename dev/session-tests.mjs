@@ -735,6 +735,37 @@ check("restoring from the other tab restores the whole group",
       [maxA.maximizeMode, maxB.maximizeMode, Util.geometryOf(maxA), Util.geometryOf(maxB)],
       [0, 0, rect(26000, 100, 640, 420), rect(26000, 100, 640, 420)]);
 
+// --- windows on another activity are out of reach ------------------------------
+// KWin hides a window that is not on the current activity without minimizing it:
+// it is not something to drop onto or to group with, even right under the drag.
+workspace.currentActivity = "work";
+const hereTarget = new FakeWindow("notes", rect(30000, 0, 400, 300));
+const awayTarget = new FakeWindow("mail", rect(30000, 0, 400, 300));   // stacked in front
+const awayDragged = new FakeWindow("music", rect(30500, 0, 400, 300));
+open(hereTarget, awayTarget, awayDragged);
+awayTarget.activities = ["play"];
+hereTarget.activities = ["work"];
+awayDragged.activities = [];                  // on all activities
+focus(awayDragged);
+dragOnto(awayDragged, rect(30000, 0, 400, 300), false);
+focus(awayDragged);
+check("a drop goes to the window on this activity, not to a hidden one in front of it",
+      strip().tabs, ["notes", "music"]);
+Controller.ungroupActive();
+hereTarget.minimized = true;   // now only the hidden window lies under the drag
+awayDragged.frameGeometry = rect(30500, 0, 400, 300);
+focus(awayDragged);
+const awayStacking = awayTarget.stackingOrder;
+awayTarget.stackingOrder = 1e9;   // above the active window: Meta+G's first choice if it counted
+check("Meta+G does not pick a window on another activity",
+      Controller.findPartner(null) === awayTarget, false);
+awayTarget.stackingOrder = awayStacking;
+dragOnto(awayDragged, rect(30000, 0, 400, 300), false);
+focus(awayDragged);
+check("a window on another activity is never a drop target", strip().visible, false);
+hereTarget.minimized = false;
+workspace.currentActivity = "";
+
 // --- the hidden tabs go wherever the shown tab goes ------------------------------
 // Moving a group to another virtual desktop or activity moves its shown tab; the
 // hidden tabs have to follow it, or they stay behind on the old desktop.

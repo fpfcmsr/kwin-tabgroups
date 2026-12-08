@@ -649,7 +649,16 @@ export function onCurrentDesktop(window) {
 // a title. Invisible helper windows (often as large as the screen) have none.
 function isTarget(window) {
     return !window.minimized && !window.deleted && onCurrentDesktop(window)
-        && !!String(window.caption || "").trim();
+        && onCurrentActivity(window) && !!String(window.caption || "").trim();
+}
+
+// KWin hides a window that is not on the current activity without minimizing it,
+// so it is out of sight and out of reach. No activities means all of them, and
+// without the activity service there is no current one.
+export function onCurrentActivity(window) {
+    var activities = listOf(window.activities);
+    var current = ws.currentActivity;
+    return activities.length === 0 || !current || activities.indexOf(String(current)) >= 0;
 }
 
 // Makes `dragged` a tab of the group that owns `target`.
