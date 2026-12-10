@@ -11,13 +11,11 @@ Not compatible with Kwin scripts that modify similar behavior.
 
 
 How to install:  
-System Settings > Window Management > KWin Scripts > Get New...  
-search for "Tab Groups", install it and make sure it is ticked  
-updates show up in the same Get New... dialog, log out and back in after updating  
+Easiest way is through the kde store: https://store.kde.org/p/2382846
+System Settings > Window Management > KWin Scripts > Get New > search for "Tab Groups"
 
-From source:  
-clone the repo then run install.sh  
-to update: git pull -> then run install.sh again and log out and back in
+For local testing:
+git clone -> create local changes, then run ./dev/reload.sh. Note that changes are temporary and are removed on logout.  
 
 License:  
 GPL-2.0-or-later (GNU General Public License version 2, or any later version), see LICENSE
